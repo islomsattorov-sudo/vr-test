@@ -5,9 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>Qo'l VR 3</title>
+<title>Qo'l VR 4</title>
 <style>
-html,body{margin:0;height:100%;background:#000;color:#fff;font:16px -apple-system,sans-serif;overflow:hidden;touch-action:none}
+html,body{margin:0;height:100%;background:#000;color:#fff;font:16px -apple-system,sans-serif;overflow:hidden}
+canvas{touch-action:none}
+#call{position:fixed;bottom:8px;left:50%;transform:translateX(-50%);background:#35c759;color:#fff;padding:12px 20px;border-radius:12px;white-space:nowrap;display:none}
 canvas{position:fixed;inset:0;width:100%;height:100%}
 #menu{position:fixed;inset:0;overflow:auto;padding:24px;background:#0d2230;text-align:center}
 button{font:600 18px -apple-system,sans-serif;background:#7ee0c3;color:#06231b;border:0;border-radius:12px;padding:14px 28px}
@@ -20,11 +22,13 @@ video{position:fixed;width:1px;height:1px;opacity:0}
 <video id="v" playsinline muted autoplay></video>
 <canvas id="c"></canvas>
 <button id="cam">Kamerani almashtirish</button>
+<a id="call"></a>
 <div id="menu">
   <h2>Qo'l bilan boshqariladigan VR</h2>
   <p>Telefonni yotqizing. Bosh va ko'rsatkich barmoqni birlashtirsangiz, bosiladi. Ikki qo'l bilan chimchilab tortsangiz, bino va oynalar kattalashadi.</p>
   <p><label>Ko'zlar orasini moslash<br><input id="ipd" type="range" min="-60" max="60" value="0"></label></p>
   <p><label>Kino uchun video (ixtiyoriy)<br><input id="file" type="file" accept="video/*"></label></p>
+  <p><label>Kontaktlar fayli (.vcf)<br><input id="vcf" type="file" accept=".vcf,text/vcard"></label></p>
   <button id="go">Boshlash</button>
   <p id="msg" role="status"></p>
 </div>
@@ -33,6 +37,37 @@ const $=id=>document.getElementById(id);
 const v=$('v'),c=$('c'),g=c.getContext('2d'),msg=$('msg');
 const CDN='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const movie=document.createElement('video');movie.playsInline=true;
+const fons=['Haqiqiy','Koinot','Shafaq','Tun shahri',"Tog'lar",'Dengiz',"O'rmon",'Qor','Shimol','Sahro'],cache={};
+let fon=0,page=0,contacts=[];
+try{contacts=JSON.parse(localStorage.getItem('vr-contacts'))||[];}catch(e){}
+$('vcf').onchange=async()=>{
+  const text=(await $('vcf').files[0].text()).replace(/\r?\n[ \t]/g,'');
+  contacts=text.split('BEGIN:VCARD').map(card=>({
+    name:(card.match(/^FN[^:]*:(.*)$/m)||[])[1]?.trim(),
+    tel:(card.match(/^(?:[\w-]+\.)?TEL[^:]*:(.*)$/m)||[])[1]?.replace(/[^\d+*#]/g,'')
+  })).filter(k=>k.name&&k.tel);
+  try{localStorage.setItem('vr-contacts',JSON.stringify(contacts));}catch(e){}
+  msg.textContent=contacts.length+' ta kontakt yuklandi';
+};
+function scene(k){
+  if(cache[k])return cache[k];
+  const e=document.createElement('canvas');e.width=640;e.height=360;
+  const x=e.getContext('2d'),R=n=>Math.random()*n;
+  const sky=(a,b)=>{const q=x.createLinearGradient(0,0,0,360);q.addColorStop(0,a);q.addColorStop(1,b);x.fillStyle=q;x.fillRect(0,0,640,360);};
+  const dots=(n,c,h,r)=>{x.fillStyle=c;for(let i=0;i<n;i++){x.beginPath();x.arc(R(640),R(h),R(r)+.5,0,7);x.fill();}};
+  const disc=(a,b,r,c)=>{x.fillStyle=c;x.beginPath();x.arc(a,b,r,0,7);x.fill();};
+  const hill=(y,a,c)=>{x.fillStyle=c;x.beginPath();x.moveTo(0,360);for(let i=0;i<=640;i+=80)x.lineTo(i,y+R(a));x.lineTo(640,360);x.fill();};
+  if(k===1){sky('#02030f','#1b1247');dots(220,'#fff',360,1.2);disc(500,90,45,'#d98c5f');}
+  if(k===2){sky('#3b2a6b','#ff9a5a');disc(320,240,60,'#ffe08a');hill(260,30,'#4a2545');}
+  if(k===3){sky('#07122b','#2a3f6e');dots(60,'#fff',150,1);for(let i=0;i<640;i+=54){const y=130+R(130);x.fillStyle='#0c1020';x.fillRect(i,y,48,360);x.fillStyle='#ffd76a';for(let j=0;j<18;j++)x.fillRect(i+6+(j%3)*14,y+10+Math.floor(j/3)*22,6,8);}}
+  if(k===4){sky('#6db3f2','#dff1ff');hill(110,110,'#7d8ca8');hill(220,70,'#3f6b4f');}
+  if(k===5){sky('#57b7ff','#d9f4ff');disc(520,70,34,'#fff3a0');x.fillStyle='#1479a8';x.fillRect(0,200,640,100);x.fillStyle='#eed49a';x.fillRect(0,300,640,60);}
+  if(k===6){sky('#a8d8c0','#2f6b45');for(let i=0;i<60;i++){const a=R(640),b=120+R(220),h=40+b*.3;x.fillStyle=i%2?'#1d5233':'#2b6e42';x.beginPath();x.moveTo(a,b-h);x.lineTo(a+h*.35,b);x.lineTo(a-h*.35,b);x.fill();}}
+  if(k===7){sky('#8fa9c9','#e8f0fa');hill(230,50,'#fff');dots(200,'#fff',360,2.5);}
+  if(k===8){sky('#020a18','#0b2b3a');dots(100,'#fff',250,1);x.lineWidth=28;['#3dffa055','#40d0ff44','#b070ff44'].forEach((c,n)=>{x.strokeStyle=c;x.beginPath();x.moveTo(0,80+n*40);x.bezierCurveTo(200,n*30,420,220,640,60+n*30);x.stroke();});hill(290,40,'#04080c');}
+  if(k===9){sky('#ffb26b','#ffe3b0');disc(120,80,38,'#fff5cc');hill(220,60,'#d99a50');hill(280,40,'#b9772f');}
+  return cache[k]=e;
+}
 let hand,cams=[],ci=0,stream,lm=null,last=-1,pinch=false,drag=false,color=0,count=0;
 const cube={x:.5,y:.68};
 
@@ -78,7 +113,7 @@ $('cam').onclick=async()=>{
 };
 
 const hit=(p,x,y,w,h)=>p&&p.x>x&&p.x<x+w&&p.y>y&&p.y<y+h;
-const apps=['Chizish','Bino','Kublar','Rasm','Kino','Soat'],colors=['#7ee0c3','#ffb347','#ff6b8a'];
+const apps=['Chizish','Bino','Kublar','Rasm','Kino','Soat','Fon','Telefon'],colors=['#7ee0c3','#ffb347','#ff6b8a'];
 let mode=-1,zoom=1,spread=0,grab=false,win={x:.5,y:.4},strokes=[],cubes=[],held=null,angle=.6,tilt=.4,floors=6,prevCur=null,lastDet=0,cur=null,shot=null,timer=0;
 
 function loop(t){
@@ -115,18 +150,28 @@ function loop(t){
 
   const bw=w*.3,bh=H*.11,by=H*.82;
   const home=[w*.18,by,bw,bh],wipe=[w*.52,by,bw,bh];
-  const icon=i=>[w*(.2+(i%3)*.3),H*(.33+Math.floor(i/3)*.3),H*.11];
+  const icon=i=>[w*(.14+(i%4)*.24),H*(.36+Math.floor(i/4)*.28),Math.min(H*.11,w*.11)];
+  const fbox=i=>[w*(.04+(i%5)*.187),H*(.3+Math.floor(i/5)*.2),w*.17,H*.14];
+  const cbox=i=>[w*(.08+(i%2)*.43),H*(.16+Math.floor(i/2)*.18),w*.41,H*.14];
+  const shown=contacts.slice(page*6,page*6+6),next=[w*.35,H*.7,w*.3,H*.1];
   const near=i=>{const [x,y,z]=icon(i);return cur&&Math.hypot(cur.x-x,cur.y-y)<z;};
   const floorBtn=[w*.14,H*.08,w*.3,H*.11],floorBtn2=[w*.56,H*.08,w*.3,H*.11];
   const ww=w*.65*Math.min(zoom,1.4),wh=ww*9/16,wx=win.x*w-ww/2,wy=win.y*H-wh/2;
   const bar=[wx,wy-H*.09,ww-H*.09,H*.09],close=[wx+ww-H*.09,wy-H*.09,H*.09,H*.09];
   const windowed=mode===4||mode===5;
   let onUI=mode>=0&&(hit(cur,...home)||hit(cur,...wipe));
-  const go=m=>{mode=m;zoom=1;movie.pause();if(m===3)timer=t+3000;if(m===4&&movie.src)movie.play();};
+  const go=m=>{$('call').style.display='none';mode=m;zoom=1;movie.pause();if(m===3)timer=t+3000;if(m===4&&movie.src)movie.play();};
   if(clicked&&!spread){
     if(mode<0)apps.some((_,i)=>near(i)&&(go(i),true));
     else if(hit(cur,...home))go(-1);
     else if(hit(cur,...wipe)){strokes=[];cubes=[];shot=null;floors=6;zoom=1;win={x:.5,y:.4};}
+    else if(mode===6)fons.forEach((_,i)=>{if(hit(cur,...fbox(i)))fon=i;});
+    else if(mode===7){
+      if(contacts.length>6&&hit(cur,...next))page=(page+1)%Math.ceil(contacts.length/6);
+      shown.forEach((k,i)=>{if(!hit(cur,...cbox(i)))return;
+        const a=$('call');a.href='tel:'+k.tel;a.textContent="📞 "+k.name+" (ekranga bosing)";a.style.display='block';
+        location.href=a.href;});
+    }
     else if(windowed){if(hit(cur,...close))go(-1);else grab=hit(cur,...bar);}
     else{
       if(mode===0)strokes.push({c:colors[strokes.length%3],p:[]});
@@ -159,6 +204,22 @@ function loop(t){
     g.beginPath();g.rect(eye*w,0,w,H);g.clip();
     g.translate(eye*w+(eye?shift:-shift),0);
     g.drawImage(v,ox,oy,vw,vh);
+    if(fon&&mode!==3){
+      const k=Math.max((w+120)/640,H/360);
+      g.drawImage(scene(fon),(w-640*k)/2,(H-360*k)/2,640*k,360*k);
+      if(lm){
+        g.strokeStyle='rgba(235,190,160,.9)';g.lineWidth=H*.035;g.lineCap=g.lineJoin='round';
+        for(const f of [[0,1,2,3,4],[0,5,6,7,8],[5,9,10,11,12],[9,13,14,15,16],[13,17,18,19,20],[0,17]]){
+          g.beginPath();f.forEach((n,i)=>{const q=P(n);i?g.lineTo(q.x,q.y):g.moveTo(q.x,q.y);});g.stroke();
+        }
+      }
+    }
+    if(mode===6)fons.forEach((n,i)=>button(...fbox(i),n,i===fon||hit(cur,...fbox(i))));
+    if(mode===7){
+      shown.forEach((k,i)=>button(...cbox(i),k.name,hit(cur,...cbox(i))));
+      if(!contacts.length)button(w*.15,H*.35,w*.7,H*.15,'Kontakt fayli yuklanmagan',false);
+      if(contacts.length>6)button(...next,'Keyingi',hit(cur,...next));
+    }
     if(mode===4){g.fillStyle='rgba(0,0,0,.85)';g.fillRect(-60,0,w+120,H);}
     if(mode<0)apps.forEach((n,i)=>{
       const [x,y,z]=icon(i);
@@ -228,7 +289,7 @@ function button(x,y,w,h,t,on){
   g.fillStyle=on?'#000':'#fff';
   g.font=`600 ${Math.min(h*.36,w*.19)}px -apple-system,sans-serif`;
   g.textAlign='center';g.textBaseline='middle';
-  g.fillText(t,x+w/2,y+h/2);
+  g.fillText(t,x+w/2,y+h/2,w*.92);
 }
 </script>
 </body>
