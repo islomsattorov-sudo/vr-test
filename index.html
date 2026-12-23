@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>Qo'l VR 2</title>
+<title>Qo'l VR 3</title>
 <style>
 html,body{margin:0;height:100%;background:#000;color:#fff;font:16px -apple-system,sans-serif;overflow:hidden;touch-action:none}
 canvas{position:fixed;inset:0;width:100%;height:100%}
@@ -22,8 +22,9 @@ video{position:fixed;width:1px;height:1px;opacity:0}
 <button id="cam">Kamerani almashtirish</button>
 <div id="menu">
   <h2>Qo'l bilan boshqariladigan VR</h2>
-  <p>Telefonni yotqizing. Bosh va ko'rsatkich barmoqni birlashtirsangiz, bosiladi. Pastdagi menyudan rejim tanlang: chizish, bino, kublar yoki rasm.</p>
+  <p>Telefonni yotqizing. Bosh va ko'rsatkich barmoqni birlashtirsangiz, bosiladi. Ikki qo'l bilan chimchilab tortsangiz, bino va oynalar kattalashadi.</p>
   <p><label>Ko'zlar orasini moslash<br><input id="ipd" type="range" min="-60" max="60" value="0"></label></p>
+  <p><label>Kino uchun video (ixtiyoriy)<br><input id="file" type="file" accept="video/*"></label></p>
   <button id="go">Boshlash</button>
   <p id="msg" role="status"></p>
 </div>
@@ -31,6 +32,7 @@ video{position:fixed;width:1px;height:1px;opacity:0}
 const $=id=>document.getElementById(id);
 const v=$('v'),c=$('c'),g=c.getContext('2d'),msg=$('msg');
 const CDN='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const movie=document.createElement('video');movie.playsInline=true;
 let hand,cams=[],ci=0,stream,lm=null,last=-1,pinch=false,drag=false,color=0,count=0;
 const cube={x:.5,y:.68};
 
@@ -44,6 +46,8 @@ async function open(id){
 
 $('go').onclick=async()=>{
   $('go').disabled=true;
+  const f=$('file').files[0];
+  if(f){movie.src=URL.createObjectURL(f);movie.loop=true;movie.play().then(()=>movie.pause()).catch(()=>{});}
   try{
     msg.textContent='Kamera ochilmoqda…';
     await open();
@@ -56,7 +60,7 @@ $('go').onclick=async()=>{
     const files=await FilesetResolver.forVisionTasks(CDN+'/wasm');
     hand=await HandLandmarker.createFromOptions(files,{
       baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',delegate:'GPU'},
-      runningMode:'VIDEO',numHands:1});
+      runningMode:'VIDEO',numHands:2});
     $('menu').style.display='none';
     $('cam').style.display='block';
     navigator.wakeLock?.request('screen').catch(()=>{});
@@ -74,8 +78,8 @@ $('cam').onclick=async()=>{
 };
 
 const hit=(p,x,y,w,h)=>p&&p.x>x&&p.x<x+w&&p.y>y&&p.y<y+h;
-const tabs=['Chizish','Bino','Kublar','Rasm','Tozalash'],colors=['#7ee0c3','#ffb347','#ff6b8a'];
-let mode=0,strokes=[],cubes=[],held=null,angle=.6,tilt=.4,floors=6,prevCur=null,lastDet=0,cur=null,shot=null,timer=0;
+const apps=['Chizish','Bino','Kublar','Rasm','Kino','Soat'],colors=['#7ee0c3','#ffb347','#ff6b8a'];
+let mode=-1,zoom=1,spread=0,grab=false,win={x:.5,y:.4},strokes=[],cubes=[],held=null,angle=.6,tilt=.4,floors=6,prevCur=null,lastDet=0,cur=null,shot=null,timer=0;
 
 function loop(t){
   requestAnimationFrame(loop);
@@ -91,7 +95,14 @@ function loop(t){
   let clicked=false;
   if(t-lastDet>50&&v.currentTime!==last){
     lastDet=t;last=v.currentTime;
-    lm=hand.detectForVideo(v,performance.now()).landmarks[0]||null;
+    const all=hand.detectForVideo(v,performance.now()).landmarks;
+    lm=all[0]||null;
+    const gap=h=>Math.hypot(h[4].x-h[8].x,h[4].y-h[8].y)<.35*Math.hypot(h[0].x-h[9].x,h[0].y-h[9].y);
+    if(all.length===2&&all.every(gap)){
+      const now=Math.hypot(all[0][8].x-all[1][8].x,all[0][8].y-all[1][8].y);
+      if(spread)zoom=Math.max(.4,Math.min(2,zoom*now/spread));
+      spread=now;
+    }else spread=0;
     if(lm){
       const x=P(4),y=P(8),ratio=d(x,y)/d(P(0),P(9));
       const n={x:(x.x+y.x)/2,y:(x.y+y.y)/2};
@@ -102,17 +113,22 @@ function loop(t){
     }else{pinch=false;cur=prevCur=null;}
   }
 
-  const bw=w*.17,bh=H*.12,by=H*.72,bx=i=>w*.055+i*w*.18;
-  const floorBtn=[w*.14,H*.16,w*.3,H*.11],floorBtn2=[w*.56,H*.16,w*.3,H*.11];
-  let onUI=false;
-  tabs.forEach((_,i)=>{if(hit(cur,bx(i),by,bw,bh))onUI=true;});
-  if(clicked){
-    tabs.forEach((_,i)=>{
-      if(!hit(cur,bx(i),by,bw,bh))return;
-      if(i===4){strokes=[];cubes=[];shot=null;floors=6;}
-      else{mode=i;if(i===3)timer=t+3000;}
-    });
-    if(!onUI){
+  const bw=w*.3,bh=H*.11,by=H*.82;
+  const home=[w*.18,by,bw,bh],wipe=[w*.52,by,bw,bh];
+  const icon=i=>[w*(.2+(i%3)*.3),H*(.33+Math.floor(i/3)*.3),H*.11];
+  const near=i=>{const [x,y,z]=icon(i);return cur&&Math.hypot(cur.x-x,cur.y-y)<z;};
+  const floorBtn=[w*.14,H*.08,w*.3,H*.11],floorBtn2=[w*.56,H*.08,w*.3,H*.11];
+  const ww=w*.65*Math.min(zoom,1.4),wh=ww*9/16,wx=win.x*w-ww/2,wy=win.y*H-wh/2;
+  const bar=[wx,wy-H*.09,ww-H*.09,H*.09],close=[wx+ww-H*.09,wy-H*.09,H*.09,H*.09];
+  const windowed=mode===4||mode===5;
+  let onUI=mode>=0&&(hit(cur,...home)||hit(cur,...wipe));
+  const go=m=>{mode=m;zoom=1;movie.pause();if(m===3)timer=t+3000;if(m===4&&movie.src)movie.play();};
+  if(clicked&&!spread){
+    if(mode<0)apps.some((_,i)=>near(i)&&(go(i),true));
+    else if(hit(cur,...home))go(-1);
+    else if(hit(cur,...wipe)){strokes=[];cubes=[];shot=null;floors=6;zoom=1;win={x:.5,y:.4};}
+    else if(windowed){if(hit(cur,...close))go(-1);else grab=hit(cur,...bar);}
+    else{
       if(mode===0)strokes.push({c:colors[strokes.length%3],p:[]});
       if(mode===1){
         if(hit(cur,...floorBtn))floors=Math.max(1,floors-1);
@@ -124,8 +140,10 @@ function loop(t){
       }
     }
   }
+  if(!pinch)grab=false;
+  if(grab&&cur){win.x=cur.x/w;win.y=(cur.y+H*.045+wh/2)/H;}
   if(!pinch)held=null;
-  if(pinch&&cur&&!onUI){
+  if(pinch&&cur&&!onUI&&!spread){
     if(mode===0&&strokes.length)strokes.at(-1).p.push([cur.x/w,cur.y/H]);
     if(mode===1&&prevCur){angle+=(cur.x-prevCur.x)*.02;tilt=Math.max(0,Math.min(1.2,tilt+(cur.y-prevCur.y)*.01));prevCur=cur;}
     if(held){held.x=cur.x/w;held.y=cur.y/H;}
@@ -141,6 +159,19 @@ function loop(t){
     g.beginPath();g.rect(eye*w,0,w,H);g.clip();
     g.translate(eye*w+(eye?shift:-shift),0);
     g.drawImage(v,ox,oy,vw,vh);
+    if(mode===4){g.fillStyle='rgba(0,0,0,.85)';g.fillRect(-60,0,w+120,H);}
+    if(mode<0)apps.forEach((n,i)=>{
+      const [x,y,z]=icon(i);
+      g.fillStyle=near(i)?'#fff':'rgba(10,30,45,.75)';g.beginPath();g.arc(x,y,z,0,7);g.fill();
+      g.fillStyle=near(i)?'#000':'#fff';g.font=`600 ${z*.36}px -apple-system`;
+      g.textAlign='center';g.textBaseline='middle';g.fillText(n,x,y);
+    });
+    if(windowed){
+      button(...bar,apps[mode]+' (ushlab suring)',grab);
+      button(...close,'✕',hit(cur,...close));
+      if(mode===4&&movie.videoWidth)g.drawImage(movie,wx,wy,ww,wh);
+      else button(wx,wy,ww,wh,mode===4?'Video tanlanmagan':new Date().toTimeString().slice(0,5),false);
+    }
     g.lineCap=g.lineJoin='round';
     if(mode===0)for(const k of strokes){
       g.strokeStyle=k.c;g.lineWidth=6;g.beginPath();
@@ -158,7 +189,10 @@ function loop(t){
       if(timer)button(w*.4,H*.3,w*.2,H*.2,String(Math.ceil((timer-t)/1000)),true);
       else if(shot){const sw=w*.6,sh=sw*shot.height/shot.width;g.drawImage(shot,w*.2,H*.12,sw,sh);}
     }
-    tabs.forEach((n,i)=>button(bx(i),by,bw,bh,n,i===mode||hit(cur,bx(i),by,bw,bh)));
+    if(mode>=0){
+      button(...home,'Menyu',hit(cur,...home));
+      button(...wipe,'Tozalash',hit(cur,...wipe));
+    }
     if(cur){
       g.strokeStyle='#fff';g.lineWidth=3;
       g.beginPath();g.arc(cur.x,cur.y,pinch?7:14,0,7);g.stroke();
@@ -168,19 +202,25 @@ function loop(t){
   g.fillStyle='#000';g.fillRect(w-2,0,4,H);
 }
 function building(w,H){
-  const a=H*.2,b=H*.11,f=H*.022;
+  const a=H*.16*zoom,b=H*.09*zoom,f=H*.022*zoom;
   const P=(x,y,z)=>{
     const X=x*Math.cos(angle)-z*Math.sin(angle),Z=x*Math.sin(angle)+z*Math.cos(angle);
     return [w/2+X,H*.5-(y-floors*f/2)*Math.cos(tilt)+Z*Math.sin(tilt)];
   };
   const q=[[-a,-b],[a,-b],[a,b],[-a,b]];
-  g.strokeStyle='#7ee0c3';g.lineWidth=2;g.beginPath();
-  for(let n=0;n<=floors;n++){
-    q.forEach(([x,z],i)=>{const p=P(x,n*f,z);i?g.lineTo(...p):g.moveTo(...p);});
-    g.lineTo(...P(q[0][0],n*f,q[0][1]));
+  const depth=(x,z)=>x*Math.sin(angle)+z*Math.cos(angle);
+  const sides=[0,1,2,3].sort((i,j)=>{
+    const m=k=>depth((q[k][0]+q[(k+1)%4][0])/2,(q[k][1]+q[(k+1)%4][1])/2);
+    return m(i)-m(j);
+  });
+  const face=(pts,c)=>{g.fillStyle=c;g.beginPath();pts.forEach((p,i)=>i?g.lineTo(...p):g.moveTo(...p));g.closePath();g.fill();g.stroke();};
+  g.strokeStyle='#eafff8';g.lineWidth=1;
+  for(const i of sides){
+    const [x1,z1]=q[i],[x2,z2]=q[(i+1)%4];
+    for(let n=0;n<floors;n++)
+      face([P(x1,n*f,z1),P(x2,n*f,z2),P(x2,(n+1)*f,z2),P(x1,(n+1)*f,z1)],i%2?'#2f7f9e':'#46a3b8');
   }
-  for(const [x,z] of q){g.moveTo(...P(x,0,z));g.lineTo(...P(x,floors*f,z));}
-  g.stroke();
+  face(q.map(([x,z])=>P(x,floors*f,z)),'#ffb347');
 }
 function button(x,y,w,h,t,on){
   g.fillStyle=on?'rgba(255,255,255,.95)':'rgba(10,30,45,.7)';
