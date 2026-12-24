@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>Qo'l VR 6</title>
+<title>Qo'l VR 7</title>
 <style>
 html,body{margin:0;height:100%;background:#000;color:#fff;font:16px -apple-system,sans-serif;overflow:hidden}
 canvas{touch-action:none}
@@ -30,6 +30,7 @@ video{position:fixed;width:1px;height:1px;opacity:0}
   <p><label>Kino uchun video (ixtiyoriy)<br><input id="file" type="file" accept="video/*"></label></p>
   <p><label>Kontaktlar fayli (.vcf)<br><input id="vcf" type="file" accept=".vcf,text/vcard"></label></p>
   <p><label>Galereyadan fon rasmi<br><input id="pic" type="file" accept="image/*"></label></p>
+  <p><label>Slaydlar (bir nechta rasm)<br><input id="slides" type="file" accept="image/*" multiple></label></p>
   <button id="go">Boshlash</button>
   <p id="msg" role="status"></p>
 </div>
@@ -81,6 +82,20 @@ function scene(k){
   if(k===9){sky('#ffb26b','#ffe3b0');disc(120,80,38,'#fff5cc');hill(220,60,'#d99a50');hill(280,40,'#b9772f');}
   return cache[k]=e;
 }
+const looks=[['✏️','#ff9f43','#ee5253'],['🏢','#48dbfb','#2e86de'],['🧊','#a29bfe','#5f27cd'],['📷','#c8d6e5','#576574'],['🎬','#57606f','#111'],['🕒','#2f3542','#000'],['🌄','#55efc4','#00a884'],['📞','#7bed9f','#2ed573'],['📊','#feca57','#ff9f43']];
+let slides=[],page2=0;
+$('slides').onchange=()=>{
+  slides=[...$('slides').files].map(f=>{const im=new Image();im.src=URL.createObjectURL(f);return im;});
+  page2=0;msg.textContent=slides.length+' ta slayd tanlandi';
+};
+// egilgan keng ekran
+function curved(src,sw,sh,x,y,dw,dh){
+  if(!sw)return;
+  for(let i=0;i<32;i++){
+    const u=(i+.5)/32*2-1,h=dh*(.88+.18*u*u);
+    g.drawImage(src,i*sw/32,0,sw/32,sh,x+i*dw/32,y+(dh-h)/2,dw/32+.7,h);
+  }
+}
 let hand,cams=[],ci=0,stream,lm=null,last=-1,pinch=false,drag=false,color=0,count=0;
 const cube={x:.5,y:.68};
 
@@ -126,7 +141,7 @@ $('cam').onclick=async()=>{
 };
 
 const hit=(p,x,y,w,h)=>p&&p.x>x&&p.x<x+w&&p.y>y&&p.y<y+h;
-const apps=['Chizish','Bino','Kublar','Rasm','Kino','Soat','Fon','Telefon'],colors=['#7ee0c3','#ffb347','#ff6b8a'];
+const apps=['Chizish','Bino','Kublar','Rasm','Kino','Soat','Fon','Telefon','Slaydlar'],colors=['#7ee0c3','#ffb347','#ff6b8a'];
 let mode=-1,zoom=1,spread=0,grab=false,win={x:.5,y:.4},strokes=[],cubes=[],held=null,angle=.6,tilt=.4,floors=6,prevCur=null,lastDet=0,cur=null,shot=null,timer=0;
 
 function loop(t){
@@ -163,17 +178,14 @@ function loop(t){
 
   const bw=w*.3,bh=H*.11,by=H*.82;
   const home=[w*.18,by,bw,bh],wipe=[w*.52,by,bw,bh];
-  const icon=i=>[w*(.14+(i%4)*.24),H*(.36+Math.floor(i/4)*.28),Math.min(H*.11,w*.11)];
-  const fbox=i=>[w*(.04+(i%5)*.187),H*(.22+Math.floor(i/5)*.18),w*.17,H*.14];
-  const cbox=i=>[w*(.08+(i%2)*.43),H*(.16+Math.floor(i/2)*.18),w*.41,H*.14];
-  const kbox=i=>[w*(.2+(i%3)*.205),H*(.25+Math.floor(i/3)*.11),w*.19,H*.095];
-  const swap=[w*.08,H*.7,w*.4,H*.1],callBtn=[w*.52,H*.7,w*.4,H*.1];
-  const shown=contacts.slice(page*6,page*6+6),next=callBtn;
+  const icon=i=>{const row=i<4?0:1,n=row?5:4,col=row?i-4:i;
+    return [w*(.5+(col-(n-1)/2)*.185),H*(row?.6:.36),Math.min(H*.11,w*.08)];};
   const near=i=>{const [x,y,z]=icon(i);return cur&&Math.hypot(cur.x-x,cur.y-y)<z;};
   const floorBtn=[w*.14,H*.08,w*.3,H*.11],floorBtn2=[w*.56,H*.08,w*.3,H*.11];
-  const ww=w*.65*Math.min(zoom,1.4),wh=ww*9/16,wx=win.x*w-ww/2,wy=win.y*H-wh/2;
+  const ww=w*(mode===5?.55:.84)*Math.min(zoom,1.15),wh=ww*9/16,wx=win.x*w-ww/2,wy=win.y*H-wh/2;
   const bar=[wx,wy-H*.09,ww-H*.09,H*.09],close=[wx+ww-H*.09,wy-H*.09,H*.09,H*.09];
-  const windowed=mode===4||mode===5;
+  const windowed=mode===4||mode===5||mode===8;
+  const prevB=[w*.18,H*.71,w*.3,H*.09],nextB=[w*.52,H*.71,w*.3,H*.09];
   let onUI=mode>=0&&(hit(cur,...home)||hit(cur,...wipe));
   const go=m=>{$('call').style.display='none';mode=m;zoom=1;movie.pause();if(m===3)timer=t+3000;if(m===4&&movie.src)movie.play();};
   if(clicked&&!spread){
@@ -195,6 +207,7 @@ function loop(t){
         const a=$('call');a.href='tel:'+k.tel;a.textContent="📞 "+k.name+": barmoq bilan bosing";a.style.display='block';a.onclick=()=>setTimeout(()=>a.style.display='none',500);
         location.href=a.href;});
     }
+    else if(mode===8&&slides.length&&(hit(cur,...prevB)||hit(cur,...nextB)))page2=(page2+(hit(cur,...nextB)?1:slides.length-1))%slides.length;
     else if(windowed){if(hit(cur,...close))go(-1);else grab=hit(cur,...bar);}
     else{
       if(mode===0)strokes.push({c:colors[strokes.length%3],p:[]});
@@ -253,16 +266,27 @@ function loop(t){
     }
     if(mode===4){g.fillStyle='rgba(0,0,0,.85)';g.fillRect(-60,0,w+120,H);}
     if(mode<0)apps.forEach((n,i)=>{
-      const [x,y,z]=icon(i);
-      g.fillStyle=near(i)?'#fff':'rgba(10,30,45,.75)';g.beginPath();g.arc(x,y,z,0,7);g.fill();
-      g.fillStyle=near(i)?'#000':'#fff';g.font=`600 ${z*.36}px -apple-system`;
-      g.textAlign='center';g.textBaseline='middle';g.fillText(n,x,y);
+      const [x,y,z0]=icon(i),on=near(i),z=on?z0*1.18:z0;
+      const q=g.createLinearGradient(x,y-z,x,y+z);q.addColorStop(0,looks[i][1]);q.addColorStop(1,looks[i][2]);
+      g.shadowColor='rgba(0,0,0,.45)';g.shadowBlur=14;g.shadowOffsetY=6;
+      g.fillStyle=q;g.beginPath();g.arc(x,y,z,0,7);g.fill();
+      g.shadowColor='transparent';
+      if(on){g.strokeStyle='#fff';g.lineWidth=2;g.stroke();}
+      g.textAlign='center';g.textBaseline='middle';
+      g.font=`${z}px -apple-system`;g.fillStyle='#fff';g.fillText(looks[i][0],x,y);
+      g.font=`600 ${z0*.34}px -apple-system`;g.shadowColor='#000';g.shadowBlur=4;
+      g.fillText(n,x,y+z0*1.5);g.shadowColor='transparent';
     });
     if(windowed){
       button(...bar,apps[mode]+' (ushlab suring)',grab);
       button(...close,'✕',hit(cur,...close));
-      if(mode===4&&movie.videoWidth)g.drawImage(movie,wx,wy,ww,wh);
-      else button(wx,wy,ww,wh,mode===4?'Video tanlanmagan':new Date().toTimeString().slice(0,5),false);
+      if(mode===4&&movie.videoWidth)curved(movie,movie.videoWidth,movie.videoHeight,wx,wy,ww,wh);
+      else if(mode===8&&slides[page2]?.width){
+        curved(slides[page2],slides[page2].width,slides[page2].height,wx,wy,ww,wh);
+        button(...prevB,'‹ Oldingi',hit(cur,...prevB));
+        button(...nextB,'Keyingi › '+(page2+1)+'/'+slides.length,hit(cur,...nextB));
+      }
+      else button(wx,wy,ww,wh,mode===4?'Video tanlanmagan':mode===8?'Slaydlar tanlanmagan':new Date().toTimeString().slice(0,5),false);
     }
     g.lineCap=g.lineJoin='round';
     if(mode===0)for(const k of strokes){
@@ -315,8 +339,9 @@ function building(w,H){
   face(q.map(([x,z])=>P(x,floors*f,z)),'#ffb347');
 }
 function button(x,y,w,h,t,on){
-  g.fillStyle=on?'rgba(255,255,255,.95)':'rgba(10,30,45,.7)';
-  g.fillRect(x,y,w,h);
+  g.fillStyle=on?'rgba(255,255,255,.92)':'rgba(60,64,72,.68)';
+  g.beginPath();g.roundRect(x,y,w,h,Math.min(h*.35,18));g.fill();
+  g.strokeStyle='rgba(255,255,255,.3)';g.lineWidth=1;g.stroke();
   g.fillStyle=on?'#000':'#fff';
   g.font=`600 ${Math.min(h*.36,w*.19)}px -apple-system,sans-serif`;
   g.textAlign='center';g.textBaseline='middle';
